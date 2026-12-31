@@ -42,6 +42,7 @@ type HistRec struct {
 	Name  string `json:"name"`
 	On    int64  `json:"on"`
 	Off   int64  `json:"off"`
+	Event string `json:"event,omitempty"`
 }
 
 type runner struct {
@@ -67,6 +68,7 @@ type Engine struct {
 	holds   map[holdKey]map[string]time.Time
 	dead    map[string]time.Time // released hold ids
 	pending map[holdKey]bool     // OFF writes still owed to the PLC
+	rec     Recorder
 }
 
 type watchEntry struct {
@@ -79,6 +81,7 @@ func NewEngine(dir string) *Engine {
 		state: map[string]PLCState{}, active: map[string]int64{}, holds: map[holdKey]map[string]time.Time{},
 		dead: map[string]time.Time{}, pending: map[holdKey]bool{}}
 	go e.reaper()
+	go e.sampler()
 	return e
 }
 
@@ -133,6 +136,8 @@ func (e *Engine) Apply(p Project) {
 		}
 	}
 	e.proj = p
+	p.RecCfg.fill()
+	e.rec.configure(filepath.Join(e.dir, "異常記錄", p.ID), p)
 	keep := map[string]bool{}
 	for _, a := range p.Alarms {
 		keep[a.ID] = true
@@ -224,6 +229,12 @@ func (e *Engine) cycle(r *runner) bool {
 			items[it.key()] = it
 		}
 	}
+	for _, x := range e.proj.Rec {
+		if x.PLC == id {
+			it := x.item()
+			items[it.key()] = it
+		}
+	}
 	e.mu.Unlock()
 
 	result := map[string]Value{}
@@ -299,6 +310,11 @@ func (e *Engine) cycle(r *runner) bool {
 				delete(e.values, k)
 			}
 		}
+		for _, x := range e.proj.Rec {
+			if x.PLC == id {
+				delete(e.values, x.item().key())
+			}
+		}
 		return false
 	}
 	e.state[id] = PLCState{OK: true, EverOK: true}
@@ -315,7 +331,9 @@ func (e *Engine) cycle(r *runner) bool {
 		if v.On && !was {
 			t := time.Now().UnixMilli()
 			e.active[a.ID] = t
-			e.history = append(e.history, HistRec{a.ID, a.Seq, r.cfg.Name, a.Dev, a.Name, t, 0})
+			now := time.Now()
+			ev := e.rec.trigger(a, r.cfg.Name, now, e.recValuesLocked(e.rec.items))
+			e.history = append(e.history, HistRec{a.ID, a.Seq, r.cfg.Name, a.Dev, a.Name, t, 0, ev})
 			if len(e.history) > 5000 {
 				e.history = e.history[len(e.history)-5000:]
 			}
@@ -624,4 +642,43 @@ func (e *Engine) ClearHistory() {
 }
 
 // Shutdown releases every held button before the program ends.
-func (e *Engine) Shutdown() { e.releaseAll("") }
+func (e *Engine) Shutdown() {
+	e.releaseAll("")
+	e.mu.Lock()
+	e.rec.flush()
+	e.mu.Unlock()
+	disk.wait()
+}
+
+func (e *Engine) recValuesLocked(items []RecItem) []string {
+	out := make([]string, len(items))
+	for i, x := range items {
+		it := x.item()
+		v, ok := e.values[it.key()]
+		switch {
+		case !ok || v.Err != "" || !e.state[x.PLC].OK:
+		case it.Type != "bit":
+			out[i] = v.V
+		case v.On:
+			out[i] = "1"
+		default:
+			out[i] = "0"
+		}
+	}
+	return out
+}
+
+func (e *Engine) sampler() {
+	for now := range time.Tick(50 * time.Millisecond) {
+		e.mu.Lock()
+		e.rec.tick(now, e.recValuesLocked)
+		e.mu.Unlock()
+	}
+}
+
+// Events runs fn with the recorder locked.
+func (e *Engine) Events(fn func(r *Recorder)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	fn(&e.rec)
+}

@@ -7,7 +7,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
     steps:
@@ -36,3 +36,44 @@ jobs:
           git config user.email actions@users.noreply.github.com
           git add -A && git commit -qm "evidence ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" evidence
+
+  raspberry-pi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y qemu-user-static binfmt-support fonts-noto-cjk
+      - run: pip install playwright pymcprotocol
+      - run: python -m playwright install --with-deps chromium
+      - name: Build ARMv7 (Raspberry Pi 2B)
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags "-s -w" -o dist/pi/plc-monitor .
+          go build -o dist/simplc ./tools/simplc
+          cp deploy/pi/* dist/pi/
+          file dist/pi/plc-monitor
+      - name: Installer test (stubbed system commands)
+        run: |
+          mkdir -p evidence-arm
+          sudo bash tests/install_pi.sh dist/pi 2>&1 | tee evidence-arm/install.log
+          exit ${PIPESTATUS[0]}
+      - name: E2E on the ARM binary (qemu)
+        run: |
+          python tests/e2e.py dist/pi/plc-monitor dist/simplc evidence-e2e
+      - name: Publish evidence
+        if: always()
+        run: |
+          mkdir -p evidence-arm && cp -r evidence-e2e/. evidence-arm/ 2>/dev/null || true
+          (cd dist && zip -qr ../evidence-arm/pi.zip pi) || true
+          echo "commit ${GITHUB_SHA} run ${GITHUB_RUN_ID}" > evidence-arm/run.txt
+          cd evidence-arm
+          git init -q -b evidence-arm
+          git config user.name github-actions
+          git config user.email actions@users.noreply.github.com
+          git add -A && git commit -qm "evidence ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" evidence-arm

@@ -1,6 +1,6 @@
 """End-to-end test: drives the real program in a browser against simulated PLCs.
 usage: python tests/e2e.py <program> <simplc> <evidence-dir>"""
-import json, os, re, shutil, subprocess, sys, tempfile, time, traceback, urllib.request, zipfile
+import json, os, re, shutil, subprocess, sys, tempfile, threading, time, traceback, urllib.request, urllib.error, zipfile
 from playwright.sync_api import sync_playwright, expect
 
 APP, SIM, OUT = (os.path.abspath(a) for a in sys.argv[1:4])
@@ -29,10 +29,38 @@ def start_app():
 def project(): return get(BASE + "/api/state")["project"]
 def hist(): return get(BASE + "/api/history")
 
-for i in range(3):
+for i in range(4):
     procs.append(subprocess.Popen([SIM, "-port", str(5010+i), "-ctl", str(6010+i)]))
     wait(lambda: sim(i, "frames") is not False or True, "sim")
     wait(lambda: bit(i, M, 0) is False, "sim ready")
+
+# ---- I10：另開一個程式實際錄「前 5 分鐘＋後 5 分鐘」，和其他測試同時進行 ----
+LONG = {}
+def long_run():
+    try:
+        b = "http://127.0.0.1:8790"
+        def j(u, body=None):
+            r = urllib.request.Request(b + u, None if body is None else json.dumps(body).encode(), {"X-App": "plcmonitor", "Content-Type": "application/json"})
+            return json.load(urllib.request.urlopen(r, timeout=30))
+        p = j("/api/state")["project"]; plc = "p1"
+        p["plcs"] = [{"id": plc, "name": "長錄", "model": "FX5", "ip": "127.0.0.1", "port": 5013, "proto": "tcp", "remote": {}}]
+        p["alarms"] = [{"id": "al", "seq": 1, "plc": plc, "dev": "M100", "name": "五分鐘測試"}]
+        p["rec"] = [{"id": "r1", "part": "測試", "plc": plc, "dev": "M1", "type": "bit", "format": "", "name": "開關"}, {"id": "r2", "part": "測試", "plc": plc, "dev": "D10", "type": "u16", "format": "", "name": "數值"}]
+        p["recCfg"] = {"before": 300, "after": 300, "interval": 200}
+        bit(3, M, 1, 1); word(3, D, 10, 111); j("/api/project/save", p); t0 = time.time()
+        def until(s): time.sleep(max(0, t0 + s - time.time()))
+        until(15); word(3, D, 10, 333)
+        until(300); bit(3, M, 1, 0)
+        until(305); bit(3, M, 100, 1)
+        until(310); word(3, D, 10, 444)
+        until(600); bit(3, M, 1, 1)
+        until(612)
+    except Exception as e:
+        LONG["error"] = repr(e)
+wait(lambda: bit(3, M, 0) is False, "sim3")
+procs.append(subprocess.Popen([APP, "-port", "8790", "-data", WORK + "/long", "-nobrowser"], stdout=subprocess.DEVNULL))
+wait(lambda: get("http://127.0.0.1:8790/api/ping"), "long instance", 20)
+LONG["thread"] = threading.Thread(target=long_run, daemon=True); LONG["thread"].start()
 
 pw = sync_playwright().start()
 browser = pw.chromium.launch()
@@ -52,6 +80,7 @@ def tab(pg, key): pg.locator(f"#tabs [data-tab={key}]").click()
 def ok(pg, name="儲存"):
     btn(dlg(pg), name).click(); expect(pg.locator("dialog")).to_have_count(0)
 def row(pg, text): return pg.locator(".pt", has=pg.locator(".addr", has_text=re.compile("^" + re.escape(text) + "(?![0-9A-F.])"))).first
+def board_live(pg, name): return pg.locator("#page .sig", has=pg.locator(".sname", has_text=name)).first
 def lamp(pg, addr, v): expect(row(pg, addr).locator(".lamp")).to_have_text(v)
 def shot(pg, name, full=True):
     if "FAIL" not in name and "down" not in name and "offline" not in name and "stopped" not in name: time.sleep(.6)
@@ -528,9 +557,9 @@ def _():
 def _():
     now = time.localtime()
     expect(P.locator("#date")).to_contain_text(time.strftime("%Y/%m/%d", now)); a = P.locator("#time").inner_text(); time.sleep(1.2); b = P.locator("#time").inner_text()
-    assert a != b and re.match(r"\d\d:\d\d:\d\d", b); expect(P.locator("#ver")).to_have_text("v1.0.0")
+    assert a != b and re.match(r"\d\d:\d\d:\d\d", b); expect(P.locator("#ver")).to_have_text("v2.0.0")
     bb = P.locator("#clock").bounding_box(); assert bb["x"] + bb["width"] > 1300 and bb["y"] < 60
-    return f"右上角 {P.locator('#date').inner_text()} {b}，時間會走；版本 v1.0.0"
+    return f"右上角 {P.locator('#date').inner_text()} {b}，時間會走；版本 v2.0.0"
 
 @test("A02", "區網網址＋QR，用區網 IP 開啟")
 def _():
@@ -545,7 +574,7 @@ def _():
     q = newpage(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2)
     expect(q.locator("#chips .chip")).to_have_count(3)
     widths = {}
-    for k in ["io", "man", "alm", "custom", "set"]:
+    for k in ["io", "man", "alm", "rec", "line", "custom", "set"]:
         tab(q, k); time.sleep(.6); widths[k] = q.evaluate("document.documentElement.scrollWidth"); shot(q, "H02_phone_" + k, False)
     tab(q, "man"); btn(q.locator(".quick"), "送紙部").click(); x, y = center(q, "送紙後擋板 ＋")
     cdp = q.context.new_cdp_session(q); cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
@@ -569,7 +598,7 @@ def _():
 @test("H01", "電腦版面：各分頁不超寬")
 def _():
     widths = {}
-    for k in ["io", "man", "alm", "custom", "set"]:
+    for k in ["io", "man", "alm", "rec", "line", "custom", "set"]:
         tab(P, k); time.sleep(.6); widths[k] = P.evaluate("document.documentElement.scrollWidth"); shot(P, "H01_pc_" + k)
     assert all(v <= 1366 for v in widths.values()), widths
     return str(widths)
@@ -653,6 +682,241 @@ def _():
     while P.locator("dialog").count(): P.keyboard.press("Escape")
     return f"匯出內容筆數與專案一致：{got}"
 
+def post(u, body, base=None):
+    r = urllib.request.Request((base or BASE) + u, json.dumps(body).encode(), {"X-App": "plcmonitor", "Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(r, timeout=20))
+def events(base=None): return get((base or BASE) + "/api/events")
+def event(i, base=None): return get((base or BASE) + "/api/event?id=" + i)
+def at(ev, name, t):
+    """紀錄裡某項目在相對 t 秒時的值"""
+    i = [x["name"] for x in ev["items"]].index(name); k = max([j for j, ms in enumerate(ev["T"] if "T" in ev else ev["t"]) if ms <= t*1000], default=None)
+    if k is None: return None
+    v = [val for idx, val in ev["c"][i] if idx <= k]; return v[-1] if v else ""
+def pid(): return project()["plcs"][0]["id"]
+def change(fn):
+    p = project(); fn(p); post("/api/project/save", p)
+def done(i, base=None, sec=20): wait(lambda: [e for e in events(base) if e["id"] == i][0]["done"], "capture done", sec)
+def trigger(num=5000):
+    n = len(events()); bit(0, M, num, 1); wait(lambda: len(events()) == n+1, "record created"); return events()[0]["id"]
+def open_menu(eid):
+    tab(P, "rec"); P.locator(f"#events .ev[data-ev='{eid}']").click(); expect(dlg(P)).to_be_visible()
+def secs():
+    s = P.locator("#rt").inner_text(); m = re.match(r"([+-]?)(?:(\d+) 分 )?([\d.]+) 秒", s)
+    return (-1 if m[1] == "-" else 1) * (int(m[2] or 0)*60 + float(m[3]))
+def board(name): return P.locator("#board .sig", has=P.locator(".sname", has_text=name)).first
+def rec_items(): return [(x["part"], x["name"], x["dev"], x["type"]) for x in project()["rec"]]
+
+MAIN_PROJECT = None
+@test("I01", "第一台 PLC 自動帶入範例項目；可清掉再按按鈕載入")
+def _():
+    global MAIN_PROJECT
+    MAIN_PROJECT = project()["id"]
+    post("/api/projects", {"op": "new", "name": "記錄測試"}); expect(P.locator("#projSel option:checked")).to_have_text("記錄測試")
+    tab(P, "set"); btn(P.locator("#page"), "＋ 新增 PLC").click()
+    fld(P, "名稱").fill("印刷機"); fld(P, "IP").fill("127.0.0.1"); fld(P, "埠號").fill("5010"); ok(P)
+    n = len(project()["rec"]); assert n == 10, n
+    tab(P, "rec"); P.get_by_role("button", name=re.compile("擷取項目（")).click(); btn(dlg(P), "全部清掉").click(); ok(P)
+    assert project()["rec"] == []; expect(P.locator("#page")).to_contain_text("還沒有「擷取項目」"); shot(P, "I01_empty")
+    btn(P.locator("#page"), "載入範例項目").click(); wait(lambda: len(project()["rec"]) == 10, "samples")
+    return "新增第一台 PLC 後帶入 10 項；清空後按「載入範例項目」又是 10 項"
+
+@test("I02", "採樣時間設定與範圍檢查")
+def _():
+    tab(P, "rec"); P.locator("#cfgBtn").click()
+    for before, after, msg in [("301", "3", "0～300"), ("3", "-1", "0～300"), ("1.5", "3", "整數"), ("", "3", "整數")]:
+        fld(P, "異常前").fill(before); fld(P, "異常後").fill(after); btn(dlg(P), "儲存").click(); expect(dlg(P).locator(".err")).to_contain_text(msg)
+    shot(P, "I02_error", False)
+    fld(P, "異常前").fill("300"); fld(P, "異常後").fill("300"); ok(P); assert project()["recCfg"]["before"] == 300
+    expect(P.locator("#cfgBtn")).to_contain_text("前 5 分鐘／後 5 分鐘")
+    P.locator("#cfgBtn").click(); fld(P, "異常前").fill("3"); fld(P, "異常後").fill("3"); fld(P, "多久取樣").select_option("200"); shot(P, "I02_dialog", False); ok(P)
+    assert project()["recCfg"] == {"before": 3, "after": 3, "interval": 200}, project()["recCfg"]
+    return "301、-1、1.5、空白被擋下；300/300 可存；改成前 3 秒、後 3 秒、每 0.2 秒"
+
+@test("I03", "擷取項目新增、修改、刪除、排序")
+def _():
+    tab(P, "rec"); P.get_by_role("button", name=re.compile("擷取項目（")).click(); btn(dlg(P), "全部清掉").click()
+    rows = dlg(P).locator("tbody tr")
+    for k, (part, dev, name, typ) in enumerate([("送紙部", "Y0", "送紙離合器", "bit"), ("印刷部", "D202", "主馬達電流", "u16"), ("印刷部", "Y1", "主馬達運轉", "bit"), ("安全", "M5000", "過載跳脫", "bit"), ("安全", "M9", "要刪掉的", "bit")]):
+        btn(dlg(P), "＋ 新增一項").click(); r = rows.nth(k)
+        r.get_by_label("部位").fill(part); r.get_by_label("軟元件").fill(dev); r.get_by_label("名稱").fill(name); r.get_by_label("類型").select_option(typ)
+    rows.nth(4).get_by_label("刪除這項").click(); rows.nth(2).get_by_label("上移").click(); shot(P, "I03_editor", False); ok(P)
+    want = [("送紙部", "送紙離合器", "Y0", "bit"), ("印刷部", "主馬達運轉", "Y1", "bit"), ("印刷部", "主馬達電流", "D202", "u16"), ("安全", "過載跳脫", "M5000", "bit")]
+    assert rec_items() == want, rec_items()
+    return str(want)
+
+@test("I04", "擷取項目 Excel 匯出再匯入、附加含部位的表")
+def _():
+    want = rec_items(); tab(P, "rec")
+    with P.expect_download() as d: btn(P.locator("#page"), "匯出項目 Excel").click()
+    f = WORK + "/rec.xlsx"; d.value.save_as(f)
+    g = WORK + "/rec2.xlsx"; make_xlsx(g, [["部位", "PLC", "軟元件位址", "名稱", "樣式", "類型"], ["堆疊部", "印刷機", "D210", "生產數量", "", "無符號32位"]])
+    btn(P.locator("#page"), "匯入項目 Excel").click(); do_import(P, "rec", path=g, preview_name="I04_preview")
+    assert rec_items() == want + [("堆疊部", "生產數量", "D210", "u32")], rec_items()
+    btn(P.locator("#page"), "匯入項目 Excel").click(); do_import(P, "rec", path=f, mode="replace")
+    assert rec_items() == want, rec_items()
+    return "匯入 1 列含部位的表 → 多 1 項；用匯出的 Excel 取代 → 回到原本 4 項"
+
+EV = {}
+@test("I05", "異常出現時記錄前後資料，時間與數值正確")
+def _():
+    change(lambda p: p["alarms"].append({"id": "a5000", "seq": 1, "plc": pid(), "dev": "M5000", "name": "主馬達過載跳脫"}))
+    change(lambda p: p["alarms"].append({"id": "a5001", "seq": 2, "plc": pid(), "dev": "M5001", "name": "送紙堵紙"}))
+    bit(0, M, 5000, 0); bit(0, M, 5001, 0); bit(0, Y, 0, 1); bit(0, Y, 1, 1); word(0, D, 202, 20); time.sleep(4.5)
+    word(0, D, 202, 35); time.sleep(1.5); i = trigger(); time.sleep(1); bit(0, Y, 1, 0); time.sleep(1); bit(0, Y, 0, 0); done(i)
+    ev = event(i); EV["short"] = i; bit(0, M, 5000, 0)
+    got = {k: [at(ev, n, t) for n in ["送紙離合器", "主馬達運轉", "主馬達電流", "過載跳脫"]] for k, t in [("-2.5秒", -2.5), ("-0.5秒", -.5), ("0秒", 0), ("+0.5秒", .5), ("+2.7秒", 2.7)]}
+    assert got == {"-2.5秒": ["1", "1", "20", "0"], "-0.5秒": ["1", "1", "35", "0"], "0秒": ["1", "1", "35", "1"], "+0.5秒": ["1", "1", "35", "1"], "+2.7秒": ["0", "0", "35", "1"]}, got
+    t = ev["t"]; assert -3300 <= t[0] <= -3000 and 3000 <= t[-1] <= 3600, (t[0], t[-1])
+    return f"紀錄範圍 {t[0]/1000}～{t[-1]/1000} 秒，共 {len(t)} 筆取樣；{got}"
+
+@test("I06", "紀錄清單一般顯示，點一下跳出選單")
+def _():
+    tab(P, "rec"); expect(P.locator("#events .ev")).to_have_count(1); expect(P.locator("dialog")).to_have_count(0); shot(P, "I06_list")
+    open_menu(EV["short"])
+    for t in ["看發生當下的狀態", "回放前後 5 秒", "回放前後 10 秒", "回放前後 1 分鐘", "回放前後 5 分鐘", "CSV", "匯出紀錄檔", "刪除這一筆"]: expect(dlg(P)).to_contain_text(t)
+    shot(P, "I06_menu", False); btn(dlg(P), "關閉").click()
+    return "清單只顯示名稱與時間；點一下才出現 8 個選項"
+
+@test("I07", "看發生當下狀態，異常部位標紅")
+def _():
+    open_menu(EV["short"]); dlg(P).get_by_role("button", name="看發生當下的狀態").click()
+    expect(board("過載跳脫").locator(".lamp")).to_have_text("ON"); expect(board("送紙離合器").locator(".lamp")).to_have_text("ON"); expect(board("主馬達電流").locator(".num")).to_have_text("35")
+    expect(P.locator("#board .node[data-part='安全']")).to_have_class(re.compile("hit")); expect(P.locator("#board .node[data-part='送紙部']")).not_to_have_class(re.compile("hit"))
+    shot(P, "I07_snapshot"); return "當下：過載跳脫 ON、離合器 ON、電流 35；只有「安全」部位變紅"
+
+@test("I08", "回放：播放、速度、上下個變化、異常瞬間")
+def _():
+    out = []
+    for label in ["回放前後 5 秒", "回放前後 10 秒", "回放前後 1 分鐘"]:
+        tab(P, "rec"); open_menu(EV["short"]); dlg(P).get_by_role("button", name=label).click(); expect(P.locator("#slider")).to_be_visible()
+        out.append(f"{label} 起點 {secs()}")
+    start = secs(); assert -3.1 <= start <= -2.6, start
+    P.locator("#play").click(); time.sleep(1.5); P.locator("#play").click(); moved = secs() - start; assert 1.0 < moved < 2.2, moved
+    P.get_by_role("button", name=re.compile("速度")).click(); expect(P.get_by_role("button", name="速度 4x")).to_be_visible()
+    s = secs(); P.locator("#play").click(); time.sleep(.8); P.locator("#play").click(); fast = secs() - s; assert fast > 2, fast
+    btn(P.locator("#page"), "異常瞬間").click(); assert secs() == 0
+    btn(P.locator("#page"), "下個變化 ▶").click(); a = secs(); expect(board("主馬達運轉").locator(".lamp")).to_have_text("OFF")
+    btn(P.locator("#page"), "下個變化 ▶").click(); b = secs(); expect(board("送紙離合器").locator(".lamp")).to_have_text("OFF")
+    btn(P.locator("#page"), "◀ 上個變化").click(); assert secs() == a
+    P.locator(".order button", has_text="過載跳脫").click(); assert abs(secs()) < .05
+    shot(P, "I08_replay")
+    return f"{'；'.join(out)}；1x 播 1.5 秒前進 {moved:.1f} 秒；4x 播 0.8 秒前進 {fast:.1f} 秒；下個變化 {a} → {b}；變化順序可點"
+
+def long_record():
+    T = list(range(-300000, 300001, 500)); items = [("送紙部", "送紙離合器", "Y0", "bit"), ("印刷部", "主馬達電流", "D202", "u16")]
+    return {"id": "0123456789ab", "alarm": "x", "plc": "印刷機", "dev": "M5000", "name": "匯入的長紀錄", "at": 1798700000000, "before": 300, "after": 300, "interval": 500, "done": True, "app": "plcmonitor",
+            "items": [{"part": p, "plc": "印刷機", "dev": d, "name": n, "type": t} for p, n, d, t in items], "t": T,
+            "c": [[[0, "1"], [600, "0"]], [[i, str(20 + i//100)] for i in range(0, len(T), 100)]]}
+def drag(x0, x1):
+    w = P.locator(".wave").first; w.scroll_into_view_if_needed(); b = w.bounding_box(); y = b["y"] + b["height"]/2
+    P.mouse.move(b["x"] + b["width"]*x0, y); P.mouse.down(); P.mouse.move(b["x"] + b["width"]*x1, y, steps=6); P.mouse.up()
+
+@test("I09", "時間軸：拉桿、按住波形拖、縮放、手機手指拖")
+def _():
+    f = WORK + "/long.json"; json.dump(long_record(), open(f, "w", encoding="utf-8"), ensure_ascii=False)
+    tab(P, "rec"); btn(P.locator("#page"), "匯入紀錄檔").click(); dlg(P).locator("input[type=file]").set_input_files(f); ok(P, "匯入")
+    expect(P.locator("#events .ev", has_text="匯入的長紀錄")).to_have_count(1)
+    open_menu("0123456789ab"); dlg(P).get_by_role("button", name="回放前後 5 分鐘").click()
+    out = []
+    P.locator("#slider").fill("-120"); assert secs() == -120; out.append("拉桿到 -2 分")
+    drag(.5, .75); v = secs(); assert abs(v - 150) < 4, v; out.append(f"全部：拖到 75% = {v} 秒")
+    btn(P.locator("#page"), "1 分鐘").click(); drag(.3, .8); w = secs(); assert abs((v - w) - 30) < 2, (v, w); out.append(f"1 分鐘縮放：右拖半格寬，時間往前 {v-w:.1f} 秒")
+    btn(P.locator("#page"), "10 秒").click(); drag(.8, .3); u = secs(); assert abs((u - w) - 5) < .5, (w, u); out.append(f"10 秒縮放：左拖，往後 {u-w:.1f} 秒")
+    shot(P, "I09_zoom")
+    q = newpage(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True); tab(q, "rec"); q.locator("#events .ev[data-ev='0123456789ab']").tap(); dlg(q).get_by_role("button", name="回放前後 5 分鐘").tap()
+    wv = q.locator(".wave").first; wv.scroll_into_view_if_needed(); b = wv.bounding_box(); y = b["y"] + b["height"]/2; cdp = q.context.new_cdp_session(q)
+    touch = lambda t, fx: cdp.send("Input.dispatchTouchEvent", {"type": t, "touchPoints": [] if t == "touchEnd" else [{"x": b["x"] + b["width"]*fx, "y": y}]})
+    touch("touchStart", .5)
+    for fx in [.6, .7, .8, .9]: touch("touchMove", fx)
+    touch("touchEnd", .9)
+    txt = q.locator("#rt").inner_text(); assert txt.startswith("+3 分") or txt.startswith("+4 分"), txt; out.append("手機手指拖到 90% = " + txt)
+    sw = q.evaluate("document.documentElement.scrollWidth"); assert sw <= 390, sw; shot(q, "I09_phone_replay"); q.context.close()
+    return "；".join(out)
+
+@test("I11", "匯出 CSV 與紀錄檔、刪除、匯入回來、多個異常分開記")
+def _():
+    i = EV["short"]; src = event(i)
+    open_menu(i)
+    with P.expect_download() as d: dlg(P).get_by_role("button", name="CSV").click()
+    f = WORK + "/ev.csv"; d.value.save_as(f); raw = open(f, "rb").read(); assert raw[:3] == b"\xef\xbb\xbf"
+    import csv, io; rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig")))); assert len(rows) == len(src["t"]) + 1 and "過載跳脫" in ",".join(rows[0]) and "ON" in rows[-1], rows[:2]
+    open_menu(i)
+    with P.expect_download() as d: dlg(P).get_by_role("button", name="匯出紀錄檔").click()
+    j = WORK + "/ev.json"; d.value.save_as(j)
+    open_menu(i); dlg(P).get_by_role("button", name="刪除這一筆").click(); ok(P, "確定"); assert i not in [e["id"] for e in events()]
+    tab(P, "rec"); btn(P.locator("#page"), "匯入紀錄檔").click(); dlg(P).locator("input[type=file]").set_input_files(j); ok(P, "匯入")
+    back = event(i); assert back["t"] == src["t"] and back["c"] == src["c"]
+    bad = WORK + "/bad.json"; open(bad, "w").write('{"a":1}')
+    btn(P.locator("#page"), "匯入紀錄檔").click(); dlg(P).locator("input[type=file]").set_input_files(bad); btn(dlg(P), "匯入").click(); expect(dlg(P).locator(".err")).to_contain_text("不是本系統"); btn(dlg(P), "取消").click()
+    n = len(events()); bit(0, M, 5000, 1); bit(0, M, 5001, 1); wait(lambda: len(events()) == n+2, "two records"); names = sorted(e["name"] for e in events()[:2]); bit(0, M, 5000, 0); bit(0, M, 5001, 0)
+    time.sleep(4); btn(P.locator("#page"), "全部刪除").click(); ok(P, "確定"); wait(lambda: events() == [], "all deleted"); expect(P.locator("#events")).to_contain_text("還沒有異常紀錄")
+    return f"CSV {len(rows)-1} 列（含 BOM，Excel 可直接開）；刪除後匯入，資料完全相同；錯誤檔擋下；同時兩個異常記成兩筆 {names}；全部刪除"
+
+@test("I12", "錄到一半程式被關掉、重開後紀錄還在")
+def _():
+    global app
+    change(lambda p: p.update(recCfg={"before": 3, "after": 30, "interval": 200})); time.sleep(3.5)
+    i = trigger(); tab(P, "rec"); expect(P.locator("#events .recording")).to_have_count(1); shot(P, "I12_recording"); time.sleep(1.5)
+    app.kill(); app.wait(); app = start_app(); expect(P.locator(".banner")).to_have_count(0, timeout=15000)
+    ev = event(i); assert [e["done"] for e in events() if e["id"] == i] == [True] and ev["t"][0] <= -2500, ev["t"][:3]
+    bit(0, M, 5000, 0); time.sleep(.5); post("/api/event/delete", {"all": True})
+    return f"強制結束後重開：紀錄仍在，保有異常前 {-ev['t'][0]/1000} 秒資料"
+
+@test("I13", "沒有擷取項目不記錄；錄製中 PLC 斷線標示讀不到")
+def _():
+    saved = project()["rec"]; change(lambda p: p.update(rec=[])); n = len(hist()); bit(0, M, 5000, 1); wait(lambda: len(hist()) == n+1, "history"); assert events() == []; bit(0, M, 5000, 0)
+    change(lambda p: p.update(rec=saved, recCfg={"before": 2, "after": 4, "interval": 200})); time.sleep(2.5)
+    i = trigger(); time.sleep(.8); sim(0, "down"); done(i); sim(0, "up"); ev = event(i); bit(0, M, 5000, 0)
+    assert at(ev, "過載跳脫", 0) == "1" and at(ev, "過載跳脫", 3.5) == "", ev["c"]
+    wait(lambda: get(BASE + "/api/history") is not None, "up"); expect(P.locator(".banner")).to_have_count(0, timeout=10000)
+    open_menu(i); dlg(P).get_by_role("button", name="回放前後 5 秒").click(); P.locator("#slider").fill("3.5"); expect(board("過載跳脫").locator(".lamp")).to_have_text("--"); shot(P, "I13_lost")
+    return "沒有擷取項目：只記歷史、不建紀錄；錄製中斷線的時段顯示「--」"
+
+@test("I15", "機台總覽即時顯示、異常部位變紅（電腦與手機）")
+def _():
+    tab(P, "line"); bit(0, Y, 0, 1); word(0, D, 202, 27); expect(board_live(P, "送紙離合器").locator(".lamp")).to_have_text("ON"); expect(board_live(P, "主馬達電流").locator(".num")).to_have_text("27")
+    bit(0, M, 5000, 1); expect(P.locator("#page .node[data-part='安全']")).to_have_class(re.compile("hit")); shot(P, "I15_line")
+    q = newpage(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True); tab(q, "line"); expect(q.locator("#page .node[data-part='安全']")).to_have_class(re.compile("hit"))
+    sw = q.evaluate("document.documentElement.scrollWidth"); assert sw <= 390, sw; shot(q, "I15_phone"); q.context.close()
+    bit(0, M, 5000, 0); expect(P.locator("#page .node.hit")).to_have_count(0)
+    return "Y0、D202 即時更新；M5000 ON 時「安全」變紅，OFF 後恢復；手機寬度不超出"
+
+@test("I14", "專案匯出匯入帶走擷取項目與採樣時間")
+def _():
+    src = project(); P.locator("#projBtn").click(); btn(dlg(P), "匯出（可勾選頁面）").click(); expect(dlg(P)).to_contain_text("異常記錄的擷取項目")
+    with P.expect_download() as d: btn(dlg(P), "匯出").click()
+    f = WORK + "/rec.plcproj.json"; d.value.save_as(f); P.locator("#projBtn").click(); btn(dlg(P), "匯入專案檔").click()
+    fld(P, "檔案").set_input_files(f); expect(dlg(P).locator("input[type=checkbox]").first).to_be_visible(); fld(P, "新專案名稱").fill("記錄測試匯入"); ok(P, "匯入")
+    new = project(); strip = lambda p: [(x["part"], x["name"], x["dev"], x["type"]) for x in p["rec"]]
+    assert strip(new) == strip(src) and new["recCfg"] == src["recCfg"] and new["id"] != src["id"], (new["rec"], new["recCfg"])
+    post("/api/projects", {"op": "switch", "id": MAIN_PROJECT}); expect(P.locator("#projSel")).to_have_value(MAIN_PROJECT)
+    return f"匯入後 {len(new['rec'])} 個項目、採樣 {new['recCfg']} 與原專案相同"
+
+@test("J01", "安全關機按鈕只在樹莓派服務模式出現")
+def _():
+    tab(P, "set"); expect(P.locator("#poweroff")).to_have_count(0)
+    try: post("/api/poweroff", {}); raise AssertionError("allowed")
+    except urllib.error.HTTPError as e: assert e.code == 403, e.code
+    if sys.platform != "linux": return "一般執行時沒有關機按鈕，API 回 403（關機按鈕本身在 Linux 測試機驗證）"
+    fake = WORK + "/fake"; os.makedirs(fake); open(fake + "/sudo", "w").write(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {fake}/called\n"); os.chmod(fake + "/sudo", 0o755)
+    p = subprocess.Popen([APP, "-port", "8795", "-data", WORK + "/pdata", "-nobrowser", "-poweroff"], env=dict(os.environ, PATH=fake + ":" + os.environ["PATH"]), stdout=subprocess.DEVNULL); procs.append(p)
+    wait(lambda: get("http://127.0.0.1:8795/api/ping"), "start", 20); ctx = browser.new_context(); q = ctx.new_page(); q.goto("http://127.0.0.1:8795"); tab(q, "set")
+    q.locator("#poweroff").click(); shot(q, "J01_confirm", False); btn(dlg(q), "確定").click(); wait(lambda: os.path.exists(fake + "/called"), "poweroff called")
+    said = open(fake + "/called").read().strip(); assert said == "-n /usr/sbin/poweroff", said; ctx.close(); p.kill()
+    return "服務模式有「安全關機」，按下確定後執行 sudo " + said + "（測試用假指令，沒有真的關機）"
+
+@test("I10", "實際錄滿異常前 5 分鐘＋後 5 分鐘")
+def _():
+    LONG["thread"].join(timeout=700); assert not LONG["thread"].is_alive() and "error" not in LONG, LONG.get("error", "timeout")
+    b = "http://127.0.0.1:8790"; i = events(b)[0]["id"]; done(i, b, 60); ev = event(i, b); t = ev["t"]
+    assert t[0] <= -300000 and t[-1] >= 300000, (t[0], t[-1])
+    got = {s: (at(ev, "開關", s), at(ev, "數值", s)) for s in [-297, -280, -10, -2, 2, 10, 292, 299]}
+    want = {-297: ("1", "111"), -280: ("1", "333"), -10: ("1", "333"), -2: ("0", "333"), 2: ("0", "333"), 10: ("0", "444"), 292: ("0", "444"), 299: ("1", "444")}
+    assert got == want, got
+    q = browser.new_page(viewport={"width": 1366, "height": 860}); q.goto(b); tab(q, "rec"); q.locator(f"#events .ev[data-ev='{i}']").click(); dlg(q).get_by_role("button", name="回放前後 5 分鐘").click()
+    expect(q.locator("#page")).to_contain_text("-5 分 0.0 秒 ～ +5 分 0.0 秒"); q.locator("#slider").fill("-280"); expect(q.locator("#board .num")).to_have_text("333"); shot(q, "I10_five_minutes"); q.close()
+    return f"紀錄範圍 {t[0]/1000}～{t[-1]/1000} 秒、{len(t)} 筆取樣；各時間點開關與數值正確 {got}"
+
 @test("H04", "結束程式按鈕（會先放開按住的輸出）")
 def _():
     q = newpage(viewport={"width": 390, "height": 844}); tab(q, "alm"); x, y = center(q, "異常復歸"); q.mouse.move(x, y); q.mouse.down(); wait(lambda: bit(0, M, 100), "held")
@@ -664,7 +928,7 @@ def _():
 browser.close(); pw.stop()
 for p in procs:
     if p.poll() is None: p.kill()
-listed = re.findall(r"^([A-H]\d\d) ", open(os.path.join(os.path.dirname(__file__), "..", "docs", "features.md"), encoding="utf-8").read(), re.M)
+listed = re.findall(r"^([A-J]\d\d) ", open(os.path.join(os.path.dirname(__file__), "..", "docs", "features.md"), encoding="utf-8").read(), re.M)
 done = {i for r in results for i in r["ids"].split()}
 missing = [i for i in listed if i not in done]
 bad = [r for r in results if r["result"] != "通過"]

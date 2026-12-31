@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"encoding/csv"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -14,13 +15,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
-const version = "1.0.0"
+const version = "2.0.0"
 const appID = "plcmonitor"
 
 //go:embed web
@@ -33,6 +35,7 @@ type App struct {
 	eng   *Engine
 	port  int
 	quit  chan struct{}
+	off   bool // 網頁上可否按「安全關機」（樹莓派版）
 }
 
 func (a *App) project(id string) *Project {
@@ -64,7 +67,7 @@ func (a *App) stateLocked() map[string]any {
 	for _, p := range a.db.Projects {
 		list = append(list, map[string]string{"id": p.ID, "name": p.Name})
 	}
-	return map[string]any{"projects": list, "project": a.project(a.db.Active), "version": version}
+	return map[string]any{"projects": list, "project": a.project(a.db.Active), "version": version, "poweroff": a.off}
 }
 
 // commit saves and pushes the active project to the engine. Caller holds a.mu.
@@ -319,6 +322,88 @@ func (a *App) routes() http.Handler {
 		a.eng.ClearHistory()
 		write(w, nil)
 	})
+	m.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
+		var list []EvInfo
+		a.eng.Events(func(rc *Recorder) { list = rc.list() })
+		reply(w, list)
+	})
+	// 鎖內只拿記憶體快照或路徑，讀檔在鎖外做
+	loadEvent := func(id string) (ev *Event, err error) {
+		var path string
+		a.eng.Events(func(rc *Recorder) { ev, path, err = rc.memory(id) })
+		if err == nil && ev == nil {
+			ev, err = readEvent(path)
+		}
+		return
+	}
+	m.HandleFunc("GET /api/event", func(w http.ResponseWriter, r *http.Request) {
+		ev, err := loadEvent(r.URL.Query().Get("id"))
+		if err != nil {
+			fail(w, 404, err.Error())
+			return
+		}
+		reply(w, ev)
+	})
+	m.HandleFunc("GET /api/event/csv", func(w http.ResponseWriter, r *http.Request) {
+		ev, err := loadEvent(r.URL.Query().Get("id"))
+		if err != nil {
+			fail(w, 404, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		io.WriteString(w, "\ufeff")
+		c := csv.NewWriter(w)
+		c.UseCRLF = true
+		for _, row := range ev.table() {
+			for i, s := range row { // 避免 Excel 把名稱當公式
+				if _, e := strconv.ParseFloat(s, 64); e != nil && s != "" && strings.ContainsRune("=+-@", rune(s[0])) {
+					row[i] = "'" + s
+				}
+			}
+			c.Write(row)
+		}
+		c.Flush()
+	})
+	m.HandleFunc("POST /api/event/delete", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			ID  string
+			All bool
+		}
+		decode(r, &q)
+		var err error
+		a.eng.Events(func(rc *Recorder) {
+			if q.All {
+				for _, e := range rc.list() {
+					rc.remove(e.ID)
+				}
+				return
+			}
+			err = rc.remove(q.ID)
+		})
+		write(w, err)
+	})
+	m.HandleFunc("POST /api/event/import", func(w http.ResponseWriter, r *http.Request) {
+		ev := &Event{}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 40<<20)).Decode(ev) != nil {
+			fail(w, 400, "這不是本系統匯出的異常記錄檔")
+			return
+		}
+		var err error
+		a.eng.Events(func(rc *Recorder) { err = rc.importEvent(ev) })
+		write(w, err)
+	})
+	m.HandleFunc("POST /api/poweroff", func(w http.ResponseWriter, r *http.Request) {
+		if !a.off {
+			fail(w, 403, "這台不支援從網頁關機")
+			return
+		}
+		a.eng.Shutdown()
+		if out, err := exec.Command("sudo", "-n", "/usr/sbin/poweroff").CombinedOutput(); err != nil {
+			fail(w, 500, "關機失敗："+strings.TrimSpace(string(out))+" "+err.Error())
+			return
+		}
+		reply(w, map[string]bool{"ok": true})
+	})
 	m.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 		var data []byte
@@ -368,7 +453,7 @@ func (a *App) routes() http.Handler {
 			h = x
 		}
 		ip := net.ParseIP(strings.Trim(h, "[]"))
-		if !(ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) || h == "localhost" || strings.EqualFold(h, hostname)) {
+		if !(ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) || h == "localhost" || strings.EqualFold(h, hostname) || strings.EqualFold(h, hostname+".local")) {
 			fail(w, 403, "只允許區域網路使用")
 			return
 		}
@@ -400,6 +485,7 @@ func main() {
 	port := flag.Int("port", 8080, "網頁埠號")
 	dir := flag.String("data", filepath.Join(filepath.Dir(exe), "資料"), "資料資料夾")
 	noBrowser := flag.Bool("nobrowser", false, "啟動時不開瀏覽器")
+	poweroff := flag.Bool("poweroff", false, "允許從網頁安全關機（Linux 服務用）")
 	flag.Parse()
 
 	var ln net.Listener
@@ -437,7 +523,7 @@ func main() {
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		die("無法建立資料夾：" + err.Error())
 	}
-	a := &App{store: Store{*dir}, eng: NewEngine(*dir), port: *port, quit: make(chan struct{}, 1)}
+	a := &App{store: Store{*dir}, eng: NewEngine(*dir), port: *port, quit: make(chan struct{}, 1), off: *poweroff && runtime.GOOS == "linux"}
 	if a.db, err = a.store.Load(); err != nil {
 		die(err.Error())
 	}

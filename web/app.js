@@ -36,7 +36,7 @@ async function api(url, body, extra){
 const act = p => p.catch(e => toast(e.message, true));
 
 function setState(st){
-  if(S.project && S.project.id!==st.project.id){ S.ioPage=S.manPage=null; S.plcFilter=''; S.values={}; S.history=[]; S.force=false; }
+  if(S.project && S.project.id!==st.project.id){ S.ioPage=S.manPage=null; S.plcFilter=''; S.values={}; S.history=[]; S.force=false; S.replay=null; }
   S.state=st; S.project=st.project; $('#ver').textContent='v'+st.version;
   render();
 }
@@ -130,7 +130,9 @@ function update(){
   });
   document.querySelectorAll('#page [data-need]').forEach(el=>{ if(el.dataset.need) el.disabled = !plcOk(el.dataset.need); });
   const n=Object.keys(S.alarms).length, tab=$('#tabs [data-tab=alm]');
-  if(tab){ tab.textContent='異常畫面'+(n?' ('+n+')':''); tab.classList.toggle('alarm', n>0); }
+  if(tab){ tab.textContent='異常畫面'+(n?' ('+n+')':''); tab.dataset.short='異常'+(n?' '+n:''); tab.classList.toggle('alarm', n>0); }
+  if(S.tab==='line') markParts($('#page'));
+  if(S.tab==='rec' && !S.replay && Date.now()-eventsAt>2000) loadEvents();
   if(S.tab==='alm'){
     const k=JSON.stringify(S.alarms)+S.project.rev;
     if(k!==S.almKey){ S.almKey=k; drawActive(); loadHistory(); }
@@ -138,15 +140,15 @@ function update(){
 }
 
 // ---------- pages ----------
-const TABS=[['io','IO 監控'],['man','手動操作'],['alm','異常畫面'],['custom','自訂畫面'],['set','設定']];
+const TABS=[['io','IO 監控','IO'],['man','手動操作','手動'],['alm','異常畫面','異常'],['rec','異常記錄','記錄'],['line','機台總覽','總覽'],['custom','自訂畫面','自訂'],['set','設定','設定']];
 function render(){
   releaseAll();
   const sel=$('#projSel');
   sel.replaceChildren(...opts(S.state.projects.map(p=>[p.id,p.name]), S.project.id)); sel.value=S.project.id;
-  $('#tabs').replaceChildren(...TABS.map(([k,n])=>h('button',{'data-tab':k, class:k===S.tab?'on':'', onclick:()=>{S.tab=k; render();}}, n)));
+  $('#tabs').replaceChildren(...TABS.map(([k,n,s])=>h('button',{'data-tab':k, 'data-short':s, class:k===S.tab?'on':'', onclick:()=>{ if(k==='rec'){ stopPlay(); S.replay=null; } S.tab=k; render();}}, n)));
   S.almKey=null;
   const page=$('#page'); const y=window.scrollY;
-  page.replaceChildren(...[{io:ioView, man:manView, alm:almView, custom:customView, set:setView}[S.tab]()].flat(9).filter(x=>x));
+  page.replaceChildren(...[{io:ioView, man:manView, alm:almView, rec:recView, line:lineView, custom:customView, set:setView}[S.tab]()].flat(9).filter(x=>x));
   window.scrollTo(0,y);
   update();
   page.querySelectorAll('.quick').forEach(q=>{ const b=q.querySelector('button.on'); if(b) q.scrollLeft=b.offsetLeft-q.offsetLeft-60; });
@@ -270,7 +272,8 @@ function setView(){
       h('button',{onclick:()=>exportNames()},'匯出目前清單（Excel）'),
       h('button',{onclick:()=>importDialog('names')},'匯入 Excel／文字'))),
     h('div',{class:'card'}, h('h2',{},'專案（系統）'), h('button',{onclick:()=>projectDialog()},'專案管理')),
-    h('div',{class:'card'}, h('h2',{},'程式'), h('button',{class:'danger', onclick:()=>confirmDialog('結束監控程式？所有裝置都會斷線。', async()=>{ await api('/api/quit',{}); toast('程式已結束'); })},'結束程式'),
+    S.state.poweroff && h('div',{class:'card'}, h('h2',{},'關機'), h('button',{class:'danger', id:'poweroff', onclick:()=>confirmDialog('把樹莓派安全關機？等綠燈不閃了再拔電。', async()=>{ releaseAll(); await api('/api/poweroff',{}); toast('正在關機'); })},'安全關機'), h('p',{},'拔電源前請先按這裡，避免記憶卡損壞。')),
+    !S.state.poweroff && h('div',{class:'card'}, h('h2',{},'程式'), h('button',{class:'danger', onclick:()=>confirmDialog('結束監控程式？所有裝置都會斷線。', async()=>{ await api('/api/quit',{}); toast('程式已結束'); })},'結束程式'),
       h('p',{},'只能在執行 exe 的那台電腦上按。')),
   ];
 }

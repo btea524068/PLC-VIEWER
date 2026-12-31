@@ -15,13 +15,14 @@ type ImportRow struct {
 	Err   string `json:"err"`
 }
 
-var headers = []string{"序", "PLC", "軟元件位址", "名稱", "樣式", "類型", "＋軟元件", "－軟元件"}
+var headers = []string{"序", "PLC", "軟元件位址", "名稱", "樣式", "類型", "＋軟元件", "－軟元件", "部位"}
 
 func headerIndex(h string) int {
 	h = strings.ToUpper(strings.NewReplacer(" ", "", "　", "", "\ufeff", "").Replace(h))
 	for i, list := range [][]string{
 		{"序", "序號", "NO", "NO."}, {"PLC", "PLC名稱"}, {"軟元件位址", "軟元件地址", "軟元件", "位址", "地址"}, {"名稱", "註解", "內容"},
 		{"樣式", "格式"}, {"類型", "型態", "型別"}, {"＋軟元件", "+軟元件", "+位址", "＋位址", "+"}, {"－軟元件", "-軟元件", "-位址", "－位址", "-"},
+		{"部位", "部位名稱", "分區"},
 	} {
 		for _, a := range list {
 			if h == a {
@@ -105,7 +106,7 @@ func parseImport(name string, data []byte, p *Project, defPLC string) ([]ImportR
 	var col []int
 	start := -1
 	for i, row := range t {
-		m := []int{-1, -1, -1, -1, -1, -1, -1, -1}
+		m := []int{-1, -1, -1, -1, -1, -1, -1, -1, -1}
 		for c, h := range row {
 			if k := headerIndex(h); k >= 0 && m[k] < 0 {
 				m[k] = c
@@ -136,6 +137,7 @@ func parseImport(name string, data []byte, p *Project, defPLC string) ([]ImportR
 			r.Seq = len(out) + 1
 		}
 		r.PLC, r.Dev, r.Name, r.Format = get(1), strings.ToUpper(get(2)), get(3), get(4)
+		r.Part = get(8)
 		r.Plus, r.Minus = strings.ToUpper(get(6)), strings.ToUpper(get(7))
 		var errs []string
 		var c *PLC

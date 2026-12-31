@@ -147,7 +147,7 @@ var typeNames = map[string]string{"bit": "位", "i16": "有符號16位", "u16": 
 func writeXlsx(w io.Writer, rows []NameEnt) error {
 	const head = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
 	var sh strings.Builder
-	sh.WriteString(head + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="2" width="12" customWidth="1" style="1"/><col min="3" max="8" width="18" customWidth="1" style="1"/></cols><sheetData>`)
+	sh.WriteString(head + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="2" width="12" customWidth="1" style="1"/><col min="3" max="9" width="18" customWidth="1" style="1"/></cols><sheetData>`)
 	line := func(n int, v []string) {
 		fmt.Fprintf(&sh, `<row r="%d">`, n)
 		for i, s := range v {
@@ -159,7 +159,7 @@ func writeXlsx(w io.Writer, rows []NameEnt) error {
 	}
 	line(1, headers)
 	for i, r := range rows {
-		line(i+2, []string{strconv.Itoa(r.Seq), r.PLC, r.Dev, r.Name, r.Format, typeNames[r.Type], r.Plus, r.Minus})
+		line(i+2, []string{strconv.Itoa(r.Seq), r.PLC, r.Dev, r.Name, r.Format, typeNames[r.Type], r.Plus, r.Minus, r.Part})
 	}
 	sh.WriteString(`</sheetData></worksheet>`)
 	const ct = "application/vnd.openxmlformats-officedocument.spreadsheetml."

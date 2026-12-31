@@ -35,14 +35,14 @@ function plcDialog(id){
     h('p',{},'RX／RY：填 GX Works3 網路「更新設定」裡，RX、RY 實際更新到的起始軟元件。填了就可以直接用 RX0、RY1F 這種位址。'),
     h('p',{},'PLC 端（GX Works3）：模組參數 → 乙太網路埠 → 基本設定 → 對象設備連接配置設定，拖入「SLMP 連接設備」，通訊資料碼選「二進位」。')],
   ()=>save(pr=>{ const v={id:id||uid(), name:f.name.value.trim(), model:f.model.value, ip:f.ip.value.trim(), port:Number(f.port.value), proto:f.proto.value, remote:{type:f.type.value, rx:up(f.rx), ry:up(f.ry)}};
-    const i=pr.plcs.findIndex(x=>x.id===v.id); if(i<0) pr.plcs.push(v); else pr.plcs[i]=v; }));
+    const i=pr.plcs.findIndex(x=>x.id===v.id); if(i<0){ const first=!pr.plcs.length && !pr.rec.length; pr.plcs.push(v); if(first) pr.rec=sampleItems(v.id); } else pr.plcs[i]=v; }));
 }
 function deletePLC(id){
   confirmDialog('刪除 PLC「'+plcName(id)+'」？使用它的 IO 點、手動項目、異常、復歸按鈕也會一起移除。', ()=>save(p=>{
     p.plcs=p.plcs.filter(x=>x.id!==id);
     p.ioPages.forEach(g=>g.points=g.points.filter(x=>x.plc!==id)); p.ioPages=p.ioPages.filter(g=>g.points.length);
     p.manual.forEach(g=>g.rows=g.rows.filter(x=>x.plc!==id));
-    p.alarms=p.alarms.filter(x=>x.plc!==id); p.resets=p.resets.filter(x=>x.plc!==id);
+    p.alarms=p.alarms.filter(x=>x.plc!==id); p.resets=p.resets.filter(x=>x.plc!==id); p.rec=p.rec.filter(x=>x.plc!==id);
   }));
 }
 
@@ -205,7 +205,7 @@ function importDialog(target){
   let rows=null;
   const file=h('input',{type:'file', accept:'.xlsx,.xlsm,.csv,.txt,.tsv'});
   const paste=h('textarea',{rows:5, style:'width:100%', placeholder:'也可以把 Excel 的儲存格（含標題列）直接貼在這裡'});
-  const f={plc:plcSelect(), target:select([['names','只加到名稱清單（下拉選單用）'],['io','建立 IO 監控頁'],['man','加到手動操作頁'],['alarm','異常清單']], target),
+  const f={plc:plcSelect(), target:select([['names','只加到名稱清單（下拉選單用）'],['io','建立 IO 監控頁'],['man','加到手動操作頁'],['alarm','異常清單'],['rec','異常記錄的擷取項目']], target),
     mode:select([['append','附加在後面'],['replace','取代原有內容']], 'append'), page:input('匯入頁面')};
   const preview=h('div',{class:'scroll'});
   const pageField=field('手動頁面名稱',f.page), showPage=()=>pageField.style.display=f.target.value==='man'?'':'none';
@@ -220,8 +220,8 @@ function importDialog(target){
     rows=await api('/api/import', fd);
     const bad=rows.filter(r=>r.err).length;
     preview.replaceChildren(h('p',{}, h('b',{},'共 '+rows.length+' 列，可匯入 '+(rows.length-bad)+' 列'+(bad?'，有問題 '+bad+' 列（紅色，會略過）':''))),
-      h('table',{}, h('tr',{}, ['列','PLC','軟元件','名稱','樣式','類型','＋','－','問題'].map(t=>h('th',{},t))),
-        rows.slice(0,300).map(r=>h('tr',{class:r.err?'bad':''}, [r.line,r.plc,r.dev,r.name,r.format,TYPES[r.type]||'',r.plus,r.minus,r.err].map(t=>h('td',{},t))))));
+      h('table',{}, h('tr',{}, ['列','PLC','軟元件','名稱','樣式','類型','＋','－','部位','問題'].map(t=>h('th',{},t))),
+        rows.slice(0,300).map(r=>h('tr',{class:r.err?'bad':''}, [r.line,r.plc,r.dev,r.name,r.format,TYPES[r.type]||'',r.plus,r.minus,r.part,r.err].map(t=>h('td',{},t))))));
   };
   const m=modal('匯入 Excel／文字', [
     h('p',{},'欄位：序、PLC、軟元件位址、名稱、樣式、類型（手動頁可再加 ＋軟元件、－軟元件）。PLC 欄空白時用下面選的 PLC。'),
@@ -255,11 +255,16 @@ async function applyImport(rows, target, replace, pageName){
       const list=rows.filter(r=>r.type==='bit'&&r.dev).map(r=>({id:uid(), seq:r.seq, plc:r.plcId, dev:r.dev, name:r.name})); used=list.length;
       if(replace) p.alarms=[]; p.alarms.push(...list);
     }
+    if(target==='rec'){
+      const list=rows.filter(r=>r.dev).map(r=>({id:uid(), part:r.part||'其他', plc:r.plcId, dev:r.dev, name:r.name, type:r.type||'bit', format:r.format})); used=list.length;
+      if(replace) p.rec=[]; p.rec.push(...list);
+    }
     if(!used) throw new Error('這些資料沒有適合此目的地的列（IO／異常只收位元；手動頁要有數值或＋－軟元件）');
   });
   if(target==='io'){ S.tab='io'; S.plcFilter=''; S.ioPage=pageId; }
   if(target==='man'){ S.tab='man'; S.manPage=pageId; }
   if(target==='alarm') S.tab='alm';
+  if(target==='rec'){ S.tab='rec'; S.replay=null; }
   render();
   return '已匯入 '+used+' 筆'+(used<rows.length?'，略過 '+(rows.length-used)+' 筆不適用的':'');
 }
@@ -281,12 +286,12 @@ function projectDialog(){
 }
 function checks(src){
   const items=[['plcs','PLC 連線設定（'+src.plcs.length+'）'], ...src.ioPages.map(g=>['io:'+g.id,'IO 頁：'+g.name]), ...src.manual.map(g=>['man:'+g.id,'手動頁：'+g.name]),
-    ['alarms','異常清單（'+src.alarms.length+'）'], ['resets','復歸按鈕（'+src.resets.length+'）'], ['names','名稱清單（'+src.names.length+'）']];
+    ['alarms','異常清單（'+src.alarms.length+'）'], ['resets','復歸按鈕（'+src.resets.length+'）'], ['names','名稱清單（'+src.names.length+'）'], ['rec','異常記錄的擷取項目與採樣時間（'+src.rec.length+'）']];
   const boxes=items.map(([k,t])=>{ const c=h('input',{type:'checkbox', checked:true, 'data-k':k}); return {k,c,el:h('label',{style:'display:block;padding:6px 0'}, c, ' '+t)}; });
   const pick=()=>{ const on=new Set(boxes.filter(b=>b.c.checked).map(b=>b.k));
     const o={name:src.name, plcs:src.plcs, ioPages:src.ioPages.filter(g=>on.has('io:'+g.id)), manual:src.manual.filter(g=>on.has('man:'+g.id)),
-      alarms:on.has('alarms')?src.alarms:[], resets:on.has('resets')?src.resets:[], names:on.has('names')?src.names:[]};
-    if(!on.has('plcs')){ const used=new Set([...o.ioPages.flatMap(g=>g.points), ...o.manual.flatMap(g=>g.rows), ...o.alarms, ...o.resets].map(x=>x.plc)); o.plcs=src.plcs.filter(p=>used.has(p.id)); }
+      alarms:on.has('alarms')?src.alarms:[], resets:on.has('resets')?src.resets:[], names:on.has('names')?src.names:[], rec:on.has('rec')?src.rec:[], recCfg:src.recCfg};
+    if(!on.has('plcs')){ const used=new Set([...o.ioPages.flatMap(g=>g.points), ...o.manual.flatMap(g=>g.rows), ...o.alarms, ...o.resets, ...o.rec].map(x=>x.plc)); o.plcs=src.plcs.filter(p=>used.has(p.id)); }
     return o; };
   return {el:boxes.map(b=>b.el), pick};
 }
@@ -305,6 +310,7 @@ function mergeProject(p, src){
   src.manual.forEach(g=>p.manual.push({id:uid(), name:g.name, rows:g.rows.map(re)}));
   src.alarms.map(re).forEach(a=>{ if(!p.alarms.some(x=>x.plc===a.plc&&x.dev===a.dev)) p.alarms.push(a); });
   src.resets.map(re).forEach(a=>{ if(!p.resets.some(x=>x.plc===a.plc&&x.dev===a.dev)) p.resets.push(a); });
+  src.rec.map(re).forEach(a=>{ if(!p.rec.some(x=>x.plc===a.plc&&x.dev===a.dev)) p.rec.push(a); });
   src.names.forEach(n=>{ if(!p.names.some(x=>x.plc===n.plc&&x.dev===n.dev&&x.plus===n.plus)) p.names.push(clone(n)); });
 }
 function importProjectDialog(){
@@ -312,7 +318,7 @@ function importProjectDialog(){
   const box=h('div',{});
   const file=h('input',{type:'file', accept:'.json', onchange:async()=>{ c=null; box.replaceChildren(); m.err.textContent='';
     try{ const d=JSON.parse(await file.files[0].text()); if(d.app!=='plcmonitor'||!Array.isArray(d.plcs)) throw 0;
-      for(const k of ['ioPages','manual','alarms','resets','names']) d[k]=d[k]||[]; c=checks(d); box.replaceChildren(...c.el); if(!name.value.trim()) name.value=d.name; }
+      for(const k of ['ioPages','manual','alarms','resets','names','rec']) d[k]=d[k]||[]; c=checks(d); box.replaceChildren(...c.el); if(!name.value.trim()) name.value=d.name; }
     catch(e){ m.err.textContent='這不是本軟體匯出的專案檔'; } }});
   const mode=select([['new','匯入成新專案'],['merge','併入目前專案「'+S.project.name+'」']], 'new');
   const name=input('');

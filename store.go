@@ -67,6 +67,7 @@ type NameEnt struct {
 	Name   string `json:"name"`
 	Format string `json:"format"`
 	Type   string `json:"type"`
+	Part   string `json:"part,omitempty"`
 	Plus   string `json:"plus"`
 	Minus  string `json:"minus"`
 }
@@ -80,6 +81,8 @@ type Project struct {
 	Alarms  []Alarm   `json:"alarms"`
 	Resets  []Reset   `json:"resets"`
 	Names   []NameEnt `json:"names"`
+	Rec     []RecItem `json:"rec"`
+	RecCfg  RecCfg    `json:"recCfg"`
 }
 type DB struct {
 	Active   string     `json:"active"`
@@ -118,6 +121,10 @@ func (p *Project) fill() {
 	if p.Resets == nil {
 		p.Resets = []Reset{}
 	}
+	if p.Rec == nil {
+		p.Rec = []RecItem{}
+	}
+	p.RecCfg.fill()
 	if p.Names == nil {
 		p.Names = []NameEnt{}
 	}
@@ -209,6 +216,18 @@ func (p *Project) validate() error {
 	}
 	for _, a := range p.Alarms {
 		if err := check(fmt.Sprintf("異常 %d", a.Seq), a.PLC, a.Dev, true, false); err != nil {
+			return err
+		}
+	}
+	if err := p.RecCfg.validate(); err != nil {
+		return err
+	}
+	if len(p.Rec) > maxRecItems {
+		return fmt.Errorf("擷取項目最多 %d 個", maxRecItems)
+	}
+	for _, x := range p.Rec {
+		bit := x.item().Type == "bit"
+		if err := check("擷取項目「"+x.Name+"」", x.PLC, x.Dev, bit, !bit); err != nil {
 			return err
 		}
 	}
