@@ -199,7 +199,7 @@ func friendly(err error) string {
 	if errors.As(err, &oe) && oe.Op == "dial" {
 		return "無法連線（檢查 IP、埠號與 PLC 的 SLMP 連接設定）"
 	}
-	return "連線中斷：" + err.Error()
+	return "PLC 端關閉了連線或網路中斷（檢查網路線與 PLC 電源）"
 }
 
 // cycle reads everything that is needed from one PLC. false = not connected.
