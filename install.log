@@ -1,0 +1,33 @@
+== 安裝程式
+== 時鐘模組 DS3231
+== VNC
+== 網路
+
+安裝完成。請重開機：sudo reboot
+手機：連 WiFi「測試熱點」後開 http://192.168.4.1:8080
+網路孔那一邊：http://192.168.1.170:8080
+== 安裝程式
+== 時鐘模組 DS3231
+== VNC
+== 網路
+
+安裝完成。請重開機：sudo reboot
+手機：連 WiFi「測試熱點」後開 http://192.168.4.1:8080
+網路孔那一邊：http://192.168.1.170:8080
+通過：程式裝到 /opt
+通過：服務啟動參數
+/usr/lib/systemd/system/xfs_scrub_all.service:26: Support for option CPUAccounting= has been removed and it is ignored
+/usr/lib/systemd/system/system-xfs_scrub.slice:15: Support for option CPUAccounting= has been removed and it is ignored
+/usr/lib/systemd/system/walinuxagent.service:21: Support for option CPUAccounting= has been removed and it is ignored
+通過：服務單元格式
+通過：sudoers 格式正確且只開放關機
+通過：DS3231 設定只寫一次
+通過：網路孔固定 192.168.1.170
+通過：熱點 192.168.4.1
+通過：開啟 VNC
+通過：服務設為開機啟動
+網路孔 IP 已改為 192.168.1.180
+通過：改 IP 指令
+通過：改 IP 擋掉錯誤輸入
+通過：dongle 不支援 AP 時警告且不建熱點
+安裝腳本測試全部通過

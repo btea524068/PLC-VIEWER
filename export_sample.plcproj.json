@@ -1,0 +1,266 @@
+{
+ "app": "plcmonitor",
+ "name": "印刷機系統",
+ "plcs": [
+  {
+   "id": "88ac4d36cc4d52",
+   "name": "印刷機",
+   "model": "FX5",
+   "ip": "127.0.0.1",
+   "port": 5010,
+   "proto": "tcp",
+   "remote": {
+    "type": "",
+    "rx": "",
+    "ry": ""
+   }
+  }
+ ],
+ "ioPages": [
+  {
+   "id": "98e0b1aecc5e5e",
+   "name": "X0～X37",
+   "points": [
+    {
+     "id": "fe11899bcc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X0",
+     "name": ""
+    },
+    {
+     "id": "c6f074a8cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X1",
+     "name": ""
+    },
+    {
+     "id": "f69c6559cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X2",
+     "name": ""
+    },
+    {
+     "id": "8c8b8065cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X3",
+     "name": ""
+    },
+    {
+     "id": "e2a46adecc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X4",
+     "name": ""
+    },
+    {
+     "id": "20972d73cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X5",
+     "name": ""
+    },
+    {
+     "id": "8fce9d5ccc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X6",
+     "name": ""
+    },
+    {
+     "id": "1945190acc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X7",
+     "name": ""
+    },
+    {
+     "id": "1ba8cfabcc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X10",
+     "name": ""
+    },
+    {
+     "id": "65ac721dcc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X11",
+     "name": ""
+    },
+    {
+     "id": "67c5e4d1cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X12",
+     "name": ""
+    },
+    {
+     "id": "d2d905bbcc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X13",
+     "name": ""
+    },
+    {
+     "id": "43f0b70ecc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X14",
+     "name": ""
+    },
+    {
+     "id": "135e82b1cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X15",
+     "name": ""
+    },
+    {
+     "id": "26797947cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X16",
+     "name": ""
+    },
+    {
+     "id": "6b3b54becc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X17",
+     "name": ""
+    },
+    {
+     "id": "bc66ed8ecc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X20",
+     "name": ""
+    },
+    {
+     "id": "71e7a1a5cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X21",
+     "name": ""
+    },
+    {
+     "id": "ee041038cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X22",
+     "name": ""
+    },
+    {
+     "id": "d1757d1fcc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X23",
+     "name": ""
+    },
+    {
+     "id": "c77d767ccc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X24",
+     "name": ""
+    },
+    {
+     "id": "664d4b16cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X25",
+     "name": ""
+    },
+    {
+     "id": "5ca47f4ccc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X26",
+     "name": ""
+    },
+    {
+     "id": "69d3942fcc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X27",
+     "name": ""
+    },
+    {
+     "id": "72a2a04bcc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X30",
+     "name": ""
+    },
+    {
+     "id": "cf459cfacc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X31",
+     "name": ""
+    },
+    {
+     "id": "780dafb6cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X32",
+     "name": ""
+    },
+    {
+     "id": "2b99f1dfcc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X33",
+     "name": ""
+    },
+    {
+     "id": "8e9451b3cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X34",
+     "name": ""
+    },
+    {
+     "id": "93133348cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X35",
+     "name": ""
+    },
+    {
+     "id": "1adfbdc4cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X36",
+     "name": ""
+    },
+    {
+     "id": "d950a175cc5e5e",
+     "plc": "88ac4d36cc4d52",
+     "dev": "X37",
+     "name": ""
+    }
+   ]
+  }
+ ],
+ "manual": [
+  {
+   "id": "4c99f599cce64e",
+   "name": "送紙部",
+   "rows": [
+    {
+     "id": "95485c14cce885",
+     "name": "送紙後擋板",
+     "plc": "88ac4d36cc4d52",
+     "plus": "M200",
+     "minus": "M201",
+     "dev": "D300",
+     "type": "i16",
+     "format": "4.1"
+    },
+    {
+     "id": "7c4d86d8cce8fb",
+     "name": "輔助軸 1",
+     "plc": "88ac4d36cc4d52",
+     "plus": "M210",
+     "minus": "M220",
+     "dev": "D310",
+     "type": "f32",
+     "format": ""
+    },
+    {
+     "id": "24f082aacce8fb",
+     "name": "輔助軸 3",
+     "plc": "88ac4d36cc4d52",
+     "plus": "M212",
+     "minus": "M222",
+     "dev": "D314",
+     "type": "f32",
+     "format": ""
+    }
+   ]
+  }
+ ],
+ "alarms": [],
+ "resets": [],
+ "names": [],
+ "rec": [],
+ "recCfg": {
+  "before": 30,
+  "after": 10,
+  "interval": 500
+ }
+}
