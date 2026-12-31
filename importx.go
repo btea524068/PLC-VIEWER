@@ -111,13 +111,13 @@ func parseImport(name string, data []byte, p *Project, defPLC string) ([]ImportR
 				m[k] = c
 			}
 		}
-		if m[2] >= 0 && m[3] >= 0 {
+		if m[3] >= 0 && (m[2] >= 0 || m[6] >= 0 || m[7] >= 0) {
 			col, start = m, i+1
 			break
 		}
 	}
 	if start < 0 {
-		return nil, fmt.Errorf("找不到標題列，至少需要「軟元件位址」和「名稱」兩欄")
+		return nil, fmt.Errorf("找不到標題列，至少需要「名稱」和「軟元件位址」（或 ＋／－軟元件）欄")
 	}
 	out := []ImportRow{}
 	for i := start; i < len(t); i++ {

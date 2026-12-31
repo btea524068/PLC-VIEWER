@@ -607,11 +607,59 @@ def _():
         except urllib.error.HTTPError as e: codes.append(e.code)
     assert codes == [403, 403], codes; return "缺少程式標頭的寫入、外部網域 Host 皆 403"
 
+@test("B02 B04", "字元軟元件 R、SD、SW 與 S 位元；網路種類選項")
+def _():
+    tab(P, "io"); btn(P.locator("#page"), "＋ 空白頁").click(); fld(P, "頁面名稱").fill("其他軟元件2")
+    cases = [("S12", 152, 12, None), ("R10.2", 175, 10, 4), ("SD5.0", 169, 5, 1), ("SW1A.1", 181, 26, 2), ("ZR100.3", 176, 100, 8)]
+    for k, (dev, *_x) in enumerate(cases):
+        btn(dlg(P), "＋ 新增一點").click(); dlg(P).locator("tbody tr").nth(k).get_by_label("軟元件").fill(dev)
+    ok(P)
+    for dev, code, num, val in cases:
+        if val is None: bit(0, code, num, 1)
+        else: word(0, code, num, val)
+        lamp(P, dev, "ON")
+    shot(P, "B02_words")
+    tab(P, "set"); P.locator("tr", has_text="堆疊機").get_by_role("button", name="編輯").click()
+    opts = " ".join(fld(P, "遠端 IO").locator("option").all_inner_texts()); shot(P, "B04_types", False); btn(dlg(P), "取消").click()
+    for t in ["IE Field", "IEF Basic", "IE TSN", "EtherCAT"]: assert t.replace(" ", "") in opts.replace(" ", ""), opts
+    return "S12、R10.2、SD5.0、SW1A.1、ZR100.3 皆讀到 ON；網路種類選項：" + opts
+
+@test("F03", "匯入到異常表（附加、取代）；IO 頁與手動頁的取代")
+def _():
+    head = "序,PLC,軟元件位址,名稱\n"
+    def imp(target, text, mode, head=head):
+        tab(P, "set"); btn(P.locator("#page"), "匯入 Excel／文字").click()
+        do_import(P, target, text=head + text, mode=mode, page="取代測試" if target == "man" else None)
+    saved = project()
+    n = len(saved["alarms"]); imp("alarm", "90,印刷機,M3000,匯入的異常\n", "append")
+    assert len(project()["alarms"]) == n + 1
+    bit(0, M, 3000, 1); tab(P, "alm"); expect(P.locator("#active")).to_contain_text("匯入的異常"); shot(P, "F03_alarm"); bit(0, M, 3000, 0)
+    imp("alarm", "1,印刷機,M3001,只剩這筆\n", "replace"); assert [a["name"] for a in project()["alarms"]] == ["只剩這筆"]
+    imp("io", "1,印刷機,M3100,取代後唯一IO\n", "replace"); io = project()["ioPages"]; assert [pt["name"] for g in io for pt in g["points"]] == ["取代後唯一IO"], io
+    tab(P, "io"); expect(P.locator(".pt")).to_have_count(1); shot(P, "F03_io_replace")
+    mh = "序,PLC,＋軟元件,名稱\n"; imp("man", "1,印刷機,M3200,取代前\n", "append", mh); imp("man", "1,印刷機,M3201,取代後\n", "replace", mh)
+    man = [g for g in project()["manual"] if g["name"] == "取代測試"]; assert len(man) == 1 and [r["name"] for r in man[0]["rows"]] == ["取代後"], man
+    return "異常表附加後 M3000 ON 即顯示；取代後異常只剩 1 筆、IO 只剩 1 點、手動頁只剩新資料"
+
+@test("G03", "匯出全部勾選：PLC、IO、手動、異常、復歸、名稱庫都帶走")
+def _():
+    src = project(); P.locator("#projBtn").click(); btn(dlg(P), "匯出（可勾選頁面）").click()
+    for box in dlg(P).locator("input[type=checkbox]").all(): box.check()
+    shot(P, "G03_all", False)
+    with P.expect_download() as d: btn(dlg(P), "匯出").click()
+    f = WORK + "/all.plcproj.json"; d.value.save_as(f); j = json.load(open(f, encoding="utf-8"))
+    got = {k: len(j[k]) for k in ["plcs", "ioPages", "manual", "alarms", "resets", "names"]}
+    want = {k: len(src[k]) for k in got}; assert got == want and all(got.values()), (got, want)
+    while P.locator("dialog").count(): P.keyboard.press("Escape")
+    return f"匯出內容筆數與專案一致：{got}"
+
 @test("H04", "結束程式按鈕（會先放開按住的輸出）")
 def _():
+    q = newpage(viewport={"width": 390, "height": 844}); tab(q, "alm"); x, y = center(q, "異常復歸"); q.mouse.move(x, y); q.mouse.down(); wait(lambda: bit(0, M, 100), "held")
     tab(P, "set"); btn(P.locator("#page"), "結束程式").click(); ok(P, "確定")
     wait(lambda: app.poll() is not None, "exit"); expect(P.locator(".banner")).to_contain_text("連線途中斷線")
-    return f"程式結束，代碼 {app.returncode}"
+    assert not bit(0, M, 100), "M100 left ON after quit"; q.context.close()
+    return f"手機按住復歸鈕時在電腦按結束：程式結束（代碼 {app.returncode}），M100 已寫回 OFF"
 
 browser.close(); pw.stop()
 for p in procs:

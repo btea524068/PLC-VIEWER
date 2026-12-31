@@ -119,7 +119,7 @@ function update(){
   if(box.dataset.k!==bk){ box.dataset.k=bk; box.replaceChildren(...banners.map(b=>h('div',{class:'banner'},b))); }
   const ck=S.project.plcs.map(p=>p.id+p.name+p.model+plcOk(p.id)).join();
   const chips=$('#chips');
-  if(chips.dataset.k!==ck){ chips.dataset.k=ck; chips.replaceChildren(...S.project.plcs.map(p=>h('span',{class:'chip'+(plcOk(p.id)?'':' bad')}, (plcOk(p.id)?'● ':'✕ ')+p.name+' '+p.model+'　'+(plcOk(p.id)?'已連線':'斷線')))); }
+  if(chips.dataset.k!==ck){ chips.dataset.k=ck; chips.replaceChildren(...S.project.plcs.map(p=>h('span',{class:'chip'+(plcOk(p.id)?'':' bad')}, (plcOk(p.id)?'● ':'✕ ')+p.name, h('span',{class:'model'},' '+p.model), '　'+(plcOk(p.id)?'已連線':'斷線')))); }
   document.querySelectorAll('#page [data-item]').forEach(el=>{
     const v=S.values[el.dataset.item], [plc,,type]=el.dataset.item.split('|'), live=plcOk(plc)&&v&&!v.err;
     if(type==='bit'){
@@ -206,7 +206,7 @@ function manView(){
       r.dev ? h('button',{class:'val', title:'點一下修改數值', 'data-need':r.plc, onclick:()=>valueDialog(r)}, h('span',{'data-item':itemKey(r.plc,r.dev,r.type,r.format)},'--'))
             : h('span',{class:'val'}),
       h('button',{'aria-label':'編輯 '+r.name, onclick:()=>rowDialog(page.id, r.id)},'✎'),
-      h('span',{class:'pm'}, holdButton('＋','plus',r.plc,r.plus,r.name+' ＋'), holdButton('－','minus',r.plc,r.minus,r.name+' －')));
+      h('span',{class:'pm'}, holdButton('+','plus',r.plc,r.plus,r.name+' ＋'), holdButton('−','minus',r.plc,r.minus,r.name+' －')));
   });
   return [tabs, tools, rows.length?rows:h('div',{class:'empty'},'這一頁還沒有項目。')];
 }
