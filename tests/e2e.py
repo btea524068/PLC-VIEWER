@@ -790,7 +790,7 @@ def _():
     for label in ["回放前後 5 秒", "回放前後 10 秒", "回放前後 1 分鐘"]:
         tab(P, "rec"); open_menu(EV["short"]); dlg(P).get_by_role("button", name=label).click(); expect(P.locator("#slider")).to_be_visible()
         out.append(f"{label} 起點 {secs()}")
-    start = secs(); assert -3.1 <= start <= -2.6, start
+    start = secs(); assert -3.6 <= start <= -2.6, start  # 第一筆可能比設定早不到一個取樣間隔
     P.locator("#play").click(); time.sleep(1.5); P.locator("#play").click(); moved = secs() - start; assert 1.0 < moved < 2.2, moved
     P.get_by_role("button", name=re.compile("速度")).click(); expect(P.get_by_role("button", name="速度 4x")).to_be_visible()
     s = secs(); P.locator("#play").click(); time.sleep(.8); P.locator("#play").click(); fast = secs() - s; assert fast > 2, fast

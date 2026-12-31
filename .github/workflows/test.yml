@@ -48,7 +48,8 @@ jobs:
         with: { go-version: "1.24", cache: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: sudo apt-get update && sudo apt-get install -y qemu-user-static binfmt-support fonts-noto-cjk
+      - run: sudo apt-get update && sudo apt-get install -y qemu-user-binfmt fonts-noto-cjk
+      - run: ls /proc/sys/fs/binfmt_misc/
       - run: pip install playwright pymcprotocol
       - run: python -m playwright install --with-deps chromium
       - name: Build ARMv7 (Raspberry Pi 2B)
