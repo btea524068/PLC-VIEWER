@@ -84,6 +84,21 @@ func snapshot(p *Project) Project {
 	return c
 }
 
+// freeName keeps project names unique so the switch list is never ambiguous.
+func (a *App) freeName(name, self string) string {
+	out := name
+	for n := 2; ; n++ {
+		used := false
+		for _, p := range a.db.Projects {
+			used = used || (p.ID != self && p.Name == out)
+		}
+		if !used {
+			return out
+		}
+		out = fmt.Sprintf("%s (%d)", name, n)
+	}
+}
+
 func localIPs() []string {
 	var out []string
 	ifs, _ := net.Interfaces()
@@ -201,6 +216,7 @@ func (a *App) routes() http.Handler {
 			if name != "" {
 				p.Name = name
 			}
+			p.Name = a.freeName(p.Name, "")
 			p.fill()
 			if err := p.validate(); err != nil {
 				fail(w, 400, err.Error())
@@ -220,7 +236,7 @@ func (a *App) routes() http.Handler {
 				fail(w, 400, "名稱不能空白")
 				return
 			}
-			p.Name, p.Rev = name, p.Rev+1
+			p.Name, p.Rev = a.freeName(name, p.ID), p.Rev+1
 		case "delete":
 			if len(a.db.Projects) < 2 {
 				fail(w, 400, "至少要保留一個專案")

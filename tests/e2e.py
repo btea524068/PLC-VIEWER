@@ -506,12 +506,16 @@ def _():
     f = WORK + "/sel.plcproj.json"; d.value.save_as(f); j = json.load(open(f, encoding="utf-8"))
     assert [g["name"] for g in j["ioPages"]] == ["X0～X37"] and [g["name"] for g in j["manual"]] == ["送紙部"] and j["alarms"] == [] and [p["name"] for p in j["plcs"]] == ["印刷機"], j
     shutil.copy(f, OUT + "/export_sample.plcproj.json")
-    P.locator("#projBtn").click(); btn(dlg(P), "匯入專案檔").click(); fld(P, "檔案").set_input_files(f); fld(P, "新專案名稱").fill("堆疊機系統"); ok(P, "匯入")
+    P.locator("#projBtn").click(); btn(dlg(P), "匯入專案檔").click(); fld(P, "檔案").set_input_files(f); fld(P, "新專案名稱").fill("堆疊機系統"); expect(dlg(P).locator("input[type=checkbox]").first).to_be_visible(); assert fld(P, "新專案名稱").input_value() == "堆疊機系統"; ok(P, "匯入")
     p = project(); assert p["name"] == "堆疊機系統" and len(p["ioPages"]) == 1 and len(p["manual"]) == 1; shot(P, "G04_new")
     P.locator("#projBtn").click(); btn(dlg(P), "匯入專案檔").click(); fld(P, "檔案").set_input_files(f); fld(P, "方式").select_option("merge"); ok(P, "匯入")
     p = project(); assert len(p["ioPages"]) == 2 and len(p["plcs"]) == 1
+    P.locator("#projBtn").click(); btn(dlg(P), "匯入專案檔").click(); fld(P, "檔案").set_input_files(f); expect(fld(P, "新專案名稱")).to_have_value("印刷機系統"); ok(P, "匯入")
+    assert project()["name"] == "印刷機系統 (2)", project()["name"]
+    P.locator("#projBtn").click(); btn(dlg(P), "刪除目前專案").click(); btn(dlg(P), "確定").click(); wait(lambda: len(get(BASE + "/api/state")["projects"]) == 3, "cleanup")
+    while P.locator("dialog").count(): P.keyboard.press("Escape")
     P.locator("#projSel").select_option(label="印刷機系統"); wait(lambda: project()["name"] == "印刷機系統", "back")
-    return "只勾 1 個 IO 頁與 1 個手動頁：匯出檔只含這兩頁及用到的 PLC；匯入新專案、併入皆正常"
+    return "只勾 1 個 IO 頁與 1 個手動頁：匯出檔只含這兩頁及用到的 PLC；匯入新專案、併入皆正常；先打的名稱不會被檔案蓋掉、同名自動加 (2)"
 
 @test("G05", "自動存檔、重開還在、自動備份")
 def _():

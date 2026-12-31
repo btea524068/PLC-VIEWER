@@ -312,7 +312,7 @@ function importProjectDialog(){
   const box=h('div',{});
   const file=h('input',{type:'file', accept:'.json', onchange:async()=>{ c=null; box.replaceChildren(); m.err.textContent='';
     try{ const d=JSON.parse(await file.files[0].text()); if(d.app!=='plcmonitor'||!Array.isArray(d.plcs)) throw 0;
-      for(const k of ['ioPages','manual','alarms','resets','names']) d[k]=d[k]||[]; c=checks(d); box.replaceChildren(...c.el); name.value=d.name; }
+      for(const k of ['ioPages','manual','alarms','resets','names']) d[k]=d[k]||[]; c=checks(d); box.replaceChildren(...c.el); if(!name.value.trim()) name.value=d.name; }
     catch(e){ m.err.textContent='這不是本軟體匯出的專案檔'; } }});
   const mode=select([['new','匯入成新專案'],['merge','併入目前專案「'+S.project.name+'」']], 'new');
   const name=input('');
