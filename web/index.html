@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>三菱PLC監控系統</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>三菱PLC監控系統 <small id="ver"></small></h1>
+  <div id="chips"></div>
+  <div id="clock"><b id="time"></b><span id="date"></span></div>
+</header>
+<div id="banners" role="alert"></div>
+<div id="bar">
+  <label>專案 <select id="projSel"></select></label>
+  <button id="projBtn">專案管理</button>
+  <div id="searchBox"><input id="search" type="search" autocomplete="off" placeholder="模糊搜尋名稱或位址，例如「送紙」「X12」"><div id="results" hidden></div></div>
+</div>
+<nav id="tabs"></nav>
+<main id="page"></main>
+<div id="toast" role="status"></div>
+<script src="qrcode.js"></script>
+<script src="app.js"></script>
+<script src="dialogs.js"></script>
+</body>
+</html>
